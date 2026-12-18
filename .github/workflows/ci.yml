@@ -1,0 +1,45 @@
+# Läuft bei jedem Push und jedem Pull Request automatisch auf GitHub-Servern
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Pakete installieren (torch als CPU-Version)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-dev.txt
+
+      - name: Tests ausführen
+        run: pytest -v
+
+  docker:
+    needs: test          # nur bauen, wenn die Tests grün sind
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Docker-Image bauen
+        run: docker build -t temp-forecast-api .
+
+      - name: Container starten und /health prüfen
+        run: |
+          docker run -d -p 8000:8000 --name api temp-forecast-api
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8000/health && exit 0
+            sleep 2
+          done
+          docker logs api
+          exit 1

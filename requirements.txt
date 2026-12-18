@@ -1,0 +1,9 @@
+# Intel-Macs bekommen von PyTorch nur noch Version 2.2.2 (braucht Python <= 3.12 und numpy < 2)
+torch==2.2.2; sys_platform == "darwin" and platform_machine == "x86_64"
+numpy<2; sys_platform == "darwin" and platform_machine == "x86_64"
+# alle anderen Systeme (Linux/Docker, Windows, Apple-Silicon-Macs)
+torch>=2.2; sys_platform != "darwin" or platform_machine != "x86_64"
+numpy>=1.26; sys_platform != "darwin" or platform_machine != "x86_64"
+pandas>=2.1
+fastapi>=0.110
+uvicorn>=0.29
