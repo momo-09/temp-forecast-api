@@ -43,3 +43,31 @@ jobs:
           done
           docker logs api
           exit 1
+
+  publish:
+    # Nur auf main (nicht bei Pull Requests): Image in die GitHub Container Registry laden
+    needs: docker
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write      # erlaubt das Hochladen nach ghcr.io
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bei ghcr.io anmelden
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image bauen und hochladen
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          # zwei Namen: "latest" und die Commit-ID, damit man jede Version wiederfindet
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:${{ github.sha }}
