@@ -8,8 +8,8 @@
 ![Azure](https://img.shields.io/badge/Azure-Container%20Apps-0078d4)
 
 Ein PyTorch-LSTM sagt aus den Tiefsttemperaturen der letzten **30 Tage** die nächsten **7 Tage** voraus.
-Das Modell ist als REST-API mit FastAPI verfügbar, läuft in einem Docker-Container und wird automatisch
-über GitHub Actions getestet, gebaut und auf Azure Container Apps bereitgestellt.
+Das Modell ist als REST-API mit FastAPI verfügbar, läuft in einem Docker-Container und ist auf Azure Container Apps bereitgestellt.
+GitHub Actions testet die Anwendung, baut das Docker-Image und veröffentlicht es auf ghcr.io.
 
 **Live-Demo:** https://temp-forecast-api.politedesert-e1fc8fdd.spaincentral.azurecontainerapps.io/docs
 *(Der erste Aufruf kann ca. 30 Sekunden dauern, weil die App im Leerlauf auf null skaliert.)*
@@ -29,12 +29,46 @@ flowchart LR
 
 ## Ergebnis
 
-Bewertet auf den letzten 15 % der Zeitreihe (zeitlicher Split, keine Überschneidung mit dem Training):
+Die letzten 15 % der Zeitreihe ergeben 511 überlappende Testfenster mit je 30 Tagen
+Vorgeschichte und sieben Prognosetagen. Der MAE mittelt die absoluten Fehler über alle
+Fenster und alle sieben Prognosetage.
 
 | Verfahren | MAE über 7 Tage |
-|---|---|
-| Baseline „morgen wie heute" | 2,59 °C |
-| **LSTM** | **1,98 °C** (−24 %) |
+|---|---:|
+| Naive Baseline („morgen wie heute“) | 2,59 °C |
+| PyTorch-LSTM | 1,98 °C |
+| **Saisonkurve** | **1,94 °C** |
+
+Das LSTM senkt den MAE gegenüber der naiven Baseline um rund 24 %. Die Saisonkurve
+erzielt auf diesem Testabschnitt jedoch einen um 0,04 °C niedrigeren MAE als das LSTM.
+Die naive Baseline schreibt den letzten beobachteten Wert für alle sieben Tage fort.
+Die Saisonkurve verwendet nur das Kalenderdatum. Sie schätzt einen konstanten Term
+sowie eine jährliche Sinus- und Kosinusschwingung per kleinster Quadrate auf den
+Trainingsdaten. Die LSTM-Kennzahl stammt aus `artifacts/config.json`.
+
+### Saisonkurve nachrechnen
+
+Im Projektverzeichnis mit installierten Abhängigkeiten ausführen.
+
+```bash
+PYTHONPATH=src python - <<'PY'
+import numpy as np
+from forecast.data import load_series, time_split, make_windows
+
+train, _, test = time_split(load_series())
+
+def basis(series):
+    days = np.array([date.toordinal() for date in series.index])
+    phase = days * 2 * np.pi / 365.2425
+    return np.column_stack((np.ones(len(days)), np.sin(phase), np.cos(phase)))
+
+coef = np.linalg.lstsq(basis(train), train.to_numpy(), rcond=None)[0]
+history, actual = make_windows(test.to_numpy())
+_, seasonal = make_windows(basis(test) @ coef)
+for name, pred in [("Naiv", history[:, -1:]), ("Saisonkurve", seasonal)]:
+    print(name, len(actual), np.abs(actual - pred).mean())
+PY
+```
 
 ## API
 
@@ -67,7 +101,7 @@ Ungültige Eingaben (falsche Länge, keine Zahlen) werden durch Pydantic mit HTT
 - **Baseline-Vergleich**, damit die Fehlerzahl eine Aussage hat.
 - **Modell wird einmal beim Start geladen** (FastAPI `lifespan`), nicht bei jeder Anfrage.
 - **Docker:** CPU-Version von PyTorch, Layer-Caching durch frühes Kopieren der `requirements.txt`, Ausführung als Nicht-root-Nutzer, `HEALTHCHECK`.
-- **CI/CD:** Jeder Push führt `pytest` aus, baut das Image, startet es und prüft `/health`. Erst dann wird das Image nach `ghcr.io` veröffentlicht.
+- **CI:** Jeder Push führt `pytest` aus, baut das Image, startet es und prüft `/health`. Erst dann wird das Image nach `ghcr.io` veröffentlicht.
 
 ## Projektaufbau
 
